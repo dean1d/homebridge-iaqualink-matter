@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [1.0.12-beta.1] - 2026-11-29
+
+### Fixed
+
+- Prefix scene names with “OneTouch” so the OneTouch Spa Mode scene is distinct from the existing Spa Mode equipment switch. Refresh HAP names and Matter node labels for existing scenes while retaining the same accessory IDs and pairings. ICL zones and OneTouch scenes remain monitoring-only.
+
 ## [1.0.12-beta.0] - 2026-11-23
 
 ### Added

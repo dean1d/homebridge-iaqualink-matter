@@ -44,11 +44,14 @@ describe('HAP monitoring accessories', () => {
       Characteristic, Service, api: { hap: { HapStatusError, HAPStatus } }, setPower: vi.fn(),
     } as unknown as IAquaLinkPlatform;
     const state: EquipmentState = {
-      id: 'onetouch-3', name: 'Clean Mode', kind: 'switch', available: true,
+      id: 'onetouch-3', name: 'OneTouch Clean Mode', kind: 'switch', available: true,
       on: false, metadata: { readOnly: true, oneTouch: true },
     };
     const hap = new HapEquipmentAccessory(platform, accessory as unknown as PlatformAccessory, state);
     hap.update({ ...state, on: true });
+    expect(accessory.displayName).toBe('OneTouch Clean Mode');
+    expect(accessory.getService(Service.AccessoryInformation)!.getCharacteristic(Characteristic.Name).value).toBe('OneTouch Clean Mode');
+    expect(accessory.getService(Service.Switch)!.getCharacteristic(Characteristic.Name).value).toBe('OneTouch Clean Mode');
     const power = accessory.getService(Service.Switch)!.getCharacteristic(Characteristic.On);
     expect(await power.handleGetRequest()).toBe(true);
     expect(power.props.perms).not.toContain('pw');

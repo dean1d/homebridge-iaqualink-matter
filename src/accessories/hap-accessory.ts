@@ -101,6 +101,12 @@ export class HapEquipmentAccessory {
       return;
     }
     if (state.kind === 'switch') {
+      if (state.metadata?.oneTouch) {
+        this.accessory.displayName = state.name;
+        this.accessory.getService(this.platform.Service.AccessoryInformation)!.setCharacteristic(C.Name, state.name);
+        this.service.displayName = state.name;
+        this.service.setCharacteristic(C.Name, state.name);
+      }
       if (state.metadata?.readOnly) {
         this.configureReadOnlyCharacteristic(C.On, () => this.state.on ?? false);
         return;

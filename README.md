@@ -87,7 +87,7 @@ Test commands individually after enabling control. The plugin uses undocumented 
 
 Infinite WaterColors RS-485 zones from `icl_info_list` appear under their zone names as HomeKit lights with power and brightness, and as Matter dimmable lights. Each zone has its own stable ID, independent of relay lights and zone names. Brightness is reported even while a zone is off. Color, white-channel values, shows, and ICL writes are not supported in this beta.
 
-Configured OneTouch scenes (`status: "1"`) appear as separate switches named after their labels, including “All OFF”, “Spa Mode”, and “Clean Mode”. Their state follows the controller's reported `state`; it does not infer whether every action in a scene has completed. Set `exposeOneTouchScenes` to `false` and restart Homebridge to hide them.
+Configured OneTouch scenes (`status: "1"`) appear as separate switches with a “OneTouch” prefix, including “OneTouch All OFF”, “OneTouch Spa Mode”, and “OneTouch Clean Mode”. This distinguishes scenes from equipment such as the existing Spa Mode switch. Scene IDs stay unchanged when upgrading from beta.0. Their state follows the controller's reported `state`; it does not infer whether every action in a scene has completed. Set `exposeOneTouchScenes` to `false` and restart Homebridge to hide them.
 
 Both additions are **monitoring only**, even with cloud control enabled. HomeKit characteristics are read-only, and Matter power/dimming requests return an error. Change a zone or scene from iAquaLink and allow one polling interval to check the reported state. OneTouch scenes previously recognized by equipment labels now use separate scene IDs and no longer issue unverified scene commands.
 

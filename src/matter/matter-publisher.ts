@@ -100,6 +100,7 @@ export class MatterPublisher {
       try {
         await this.api.matter.updateAccessoryState(uuid, 'bridgedDeviceBasicInformation', {
           reachable: item.available,
+          ...(item.metadata?.oneTouch ? { nodeLabel: item.name } : {}),
         });
         if (item.kind === 'temperature') {
           await this.api.matter.updateAccessoryState(uuid, 'temperatureMeasurement', {

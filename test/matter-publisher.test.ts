@@ -27,15 +27,17 @@ describe('associateMatterAccessory', () => {
       id: 'icl-zone-pool', name: 'Pool Lights', kind: 'light', available: true,
       on: false, brightness: 45, metadata: { readOnly: true, icl: true },
     };
-    publisher.publish([zone, {
-      id: 'onetouch-3', name: 'Clean Mode', kind: 'switch', available: true,
+    const scene: EquipmentState = {
+      id: 'onetouch-3', name: 'OneTouch Clean Mode', kind: 'switch', available: true,
       on: false, metadata: { readOnly: true, oneTouch: true },
-    }]);
+    };
+    publisher.publish([zone, scene]);
     const accessories = register.mock.calls[0][2] as MatterAccessory[];
     expect(accessories[0].deviceType).toBe(dimmable);
     expect(accessories[0].displayName).toBe('Pool Lights');
     expect(accessories[0].clusters).toMatchObject({ onOff: { onOff: false }, levelControl: { currentLevel: 114 } });
-    expect(accessories[1].displayName).toBe('Clean Mode');
+    expect(accessories[1].displayName).toBe('OneTouch Clean Mode');
+    expect(accessories[1].UUID).toBe('iaqualink:matter:v7:onetouch-3');
     for (const accessory of accessories) {
       for (const cluster of Object.values(accessory.handlers!)) {
         for (const handler of Object.values(cluster!)) {
@@ -44,7 +46,10 @@ describe('associateMatterAccessory', () => {
       }
     }
     expect(commands.setPower).not.toHaveBeenCalled();
-    await publisher.update([{ ...zone, on: true, brightness: 40 }]);
+    await publisher.update([{ ...zone, on: true, brightness: 40 }, scene]);
+    expect(update).toHaveBeenCalledWith('iaqualink:matter:v7:onetouch-3', 'bridgedDeviceBasicInformation', {
+      reachable: true, nodeLabel: 'OneTouch Clean Mode',
+    });
     expect(update).toHaveBeenCalledWith(expect.any(String), 'onOff', { onOff: true });
     expect(update).toHaveBeenCalledWith(expect.any(String), 'levelControl', { currentLevel: 102 });
   });

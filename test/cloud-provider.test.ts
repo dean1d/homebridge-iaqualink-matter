@@ -85,9 +85,9 @@ describe('CloudIAquaLinkProvider', () => {
       .mockResolvedValueOnce(response(devices)).mockResolvedValueOnce(response(scenes));
     const snapshot = await provider(fetchMock).getSnapshot();
     expect(snapshot.equipment.filter((item) => item.id.startsWith('onetouch-'))).toMatchObject([
-      { id: 'onetouch-1', name: 'All OFF', on: false, metadata: { readOnly: true } },
-      { id: 'onetouch-2', name: 'Spa Mode', on: true },
-      { id: 'onetouch-3', name: 'Clean Mode', on: false },
+      { id: 'onetouch-1', name: 'OneTouch All OFF', on: false, metadata: { readOnly: true } },
+      { id: 'onetouch-2', name: 'OneTouch Spa Mode', on: true },
+      { id: 'onetouch-3', name: 'OneTouch Clean Mode', on: false },
     ]);
     expect(snapshot.equipment.find((item) => item.id === 'spa-mode')).toBeDefined();
   });

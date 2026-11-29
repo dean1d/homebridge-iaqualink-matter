@@ -619,7 +619,7 @@ function addOneTouchEquipment(equipment: EquipmentState[], response: JsonObject)
     const id: EquipmentId = `onetouch-${name.slice('onetouch_'.length)}`;
     if (equipment.some((item) => item.id === id)) continue;
     equipment.push({
-      id, name: label, kind: 'switch', available: true, on: stateIsOn(attributes.state),
+      id, name: `OneTouch ${label}`, kind: 'switch', available: true, on: stateIsOn(attributes.state),
       // Scene activation/deactivation semantics have not been verified.
       metadata: { readOnly: true, oneTouch: true },
     });
