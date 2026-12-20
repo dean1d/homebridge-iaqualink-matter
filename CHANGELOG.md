@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [1.0.12-beta.2] - 2026-12-19
+
+### Added
+
+- Matter control of Infinite WaterColors zones: on/off (`onoff_iclzone`) and brightness (`set_iclzone_color`, color unchanged), using commands verified on a real RS-6 controller. HomeKit (HAP) access to zones and OneTouch scenes remain monitoring-only.
+
 ## [1.0.12-beta.1] - 2026-11-29
 
 ### Fixed

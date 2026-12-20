@@ -85,11 +85,11 @@ Test commands individually after enabling control. The plugin uses undocumented 
 
 ### Infinite WaterColors and OneTouch (beta)
 
-Infinite WaterColors RS-485 zones from `icl_info_list` appear under their zone names as HomeKit lights with power and brightness, and as Matter dimmable lights. Each zone has its own stable ID, independent of relay lights and zone names. Brightness is reported even while a zone is off. Color, white-channel values, shows, and ICL writes are not supported in this beta.
+Infinite WaterColors RS-485 zones from `icl_info_list` appear under their zone names as HomeKit lights with power and brightness, and as Matter dimmable lights. Each zone has its own stable ID, independent of relay lights and zone names. Brightness is reported even while a zone is off. Color, white-channel values and shows are not supported. Power and brightness can be changed through Matter (cloud control must be enabled); HomeKit (HAP) access to zones is read-only.
 
 Configured OneTouch scenes (`status: "1"`) appear as separate switches with a “OneTouch” prefix, including “OneTouch All OFF”, “OneTouch Spa Mode”, and “OneTouch Clean Mode”. This distinguishes scenes from equipment such as the existing Spa Mode switch. Scene IDs stay unchanged when upgrading from beta.0. Their state follows the controller's reported `state`; it does not infer whether every action in a scene has completed. Set `exposeOneTouchScenes` to `false` and restart Homebridge to hide them.
 
-Both additions are **monitoring only**, even with cloud control enabled. HomeKit characteristics are read-only, and Matter power/dimming requests return an error. Change a zone or scene from iAquaLink and allow one polling interval to check the reported state. OneTouch scenes previously recognized by equipment labels now use separate scene IDs and no longer issue unverified scene commands.
+OneTouch scenes are **monitoring only**, even with cloud control enabled: HomeKit characteristics are read-only and Matter requests return an error. ICL zones are monitoring-only over HomeKit but controllable over Matter. Change a zone or scene from iAquaLink and allow one polling interval to check the reported state. OneTouch scenes previously recognized by equipment labels now use separate scene IDs and no longer issue unverified scene commands.
 
 After the cloud accepts a temperature change, iAquaLink may still return the previous setpoint for one or more polls. The plugin temporarily retains the accepted setpoint for at least 60 seconds (or two polling intervals) so HomeKit and Matter do not jump back to stale values. This command-confirmation behavior is automatic and does not need a separate setting.
 

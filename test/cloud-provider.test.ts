@@ -67,7 +67,7 @@ describe('CloudIAquaLinkProvider', () => {
     const snapshot = await provider(fetchMock).getSnapshot();
     expect(snapshot.equipment.filter((item) => item.id.startsWith('icl-'))).toHaveLength(4);
     expect(snapshot.equipment.find((item) => item.id === 'icl-zone-pool')).toMatchObject({
-      name: 'Pool Lights', kind: 'light', on: false, brightness: 45, metadata: { readOnly: true },
+      name: 'Pool Lights', kind: 'light', on: false, brightness: 45, metadata: { icl: true, zoneId: 'zone-pool' },
     });
     expect(snapshot.equipment.find((item) => item.id === 'icl-zone-spa')).toMatchObject({
       name: 'Spa Lights', on: true, brightness: 40,
@@ -102,13 +102,27 @@ describe('CloudIAquaLinkProvider', () => {
     expect(fetchMock).toHaveBeenCalledTimes(4);
   });
 
-  it.each(['icl-zone-pool', 'onetouch-3'] as const)('rejects writes to %s even with cloud control enabled', async (id) => {
+  it.each(['onetouch-3'] as const)('rejects writes to %s even with cloud control enabled', async (id) => {
     const fetchMock = vi.fn()
       .mockResolvedValueOnce(response(login)).mockResolvedValueOnce(response(systems))
       .mockResolvedValueOnce(response({ ...home as object, onetouch: 'true' }))
       .mockResolvedValueOnce(response(iclDevices)).mockResolvedValueOnce(response(scenes));
     await expect(provider(fetchMock, { enableCloudControl: true }).setPower(id, true)).rejects.toThrow('read-only');
     expect(fetchMock).toHaveBeenCalledTimes(5);
+  });
+
+  it('sends verified ICL power and brightness commands', async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(response(login)).mockResolvedValueOnce(response(systems))
+      .mockResolvedValueOnce(response(home)).mockResolvedValueOnce(response(iclDevices))
+      .mockImplementation(async () => response({ is_error: 'false' }));
+    const cloud = provider(fetchMock, { enableCloudControl: true });
+    await cloud.setBrightness('icl-zone-pool', 60);
+    const urls = fetchMock.mock.calls.slice(4).map(([url]) => new URL(String(url)).searchParams);
+    expect(urls.map((p) => p.get('command'))).toEqual(['onoff_iclzone', 'set_iclzone_color']);
+    expect(Object.fromEntries(urls[0])).toMatchObject({ zone_id: 'zone-pool', on_off_action: 'on' });
+    expect(Object.fromEntries(urls[1])).toMatchObject({ zone_id: 'zone-pool', dim_level: '60' });
+    expect(urls[1].has('color_id')).toBe(false);
   });
 
   it('reports login failure without response details', async () => {

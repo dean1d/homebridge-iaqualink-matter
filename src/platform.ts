@@ -37,6 +37,7 @@ export class IAquaLinkPlatform implements DynamicPlatformPlugin {
         });
     this.matterPublisher = new MatterPublisher(api, log, {
       setPower: (id, on) => this.setPower(id, on),
+      setBrightness: (id, percent) => this.setBrightness(id, percent),
       setTargetTemperature: (id, temperatureC) => this.setTargetTemperature(id, temperatureC),
       setCoolingTargetTemperature: (id, temperatureC) => this.setCoolingTargetTemperature(id, temperatureC),
       setThermostatMode: (id, mode) => this.setThermostatMode(id, mode),
@@ -60,6 +61,11 @@ export class IAquaLinkPlatform implements DynamicPlatformPlugin {
       return;
     }
     await this.runCommand(id, () => this.provider.setPower(id, on), () => this.applyOptimisticUpdate(id, { on }));
+  }
+  async setBrightness(id: EquipmentId, percent: number): Promise<void> {
+    const level = Math.min(100, Math.max(0, Math.round(percent)));
+    await this.runCommand(id, () => this.provider.setBrightness(id, level),
+      () => this.applyOptimisticUpdate(id, level === 0 ? { on: false } : { on: true, brightness: level }));
   }
   async setTargetTemperature(id: EquipmentId, temperatureC: number): Promise<void> {
     if (id === 'heat-pump') {

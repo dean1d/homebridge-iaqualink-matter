@@ -6,6 +6,7 @@ import { commandLogPrefix, runWithCommandOrigin } from '../util/command-origin.j
 
 interface MatterCommands {
   setPower(id: EquipmentState['id'], on: boolean): Promise<void>;
+  setBrightness(id: EquipmentState['id'], percent: number): Promise<void>;
   setTargetTemperature(id: EquipmentState['id'], temperatureC: number): Promise<void>;
   setCoolingTargetTemperature(id: EquipmentState['id'], temperatureC: number): Promise<void>;
   setThermostatMode(id: EquipmentState['id'], mode: 'off' | 'heat' | 'cool' | 'auto'): Promise<void>;
@@ -245,7 +246,13 @@ export class MatterPublisher {
       };
     }
     if (item.kind === 'switch' || item.kind === 'light') {
+      const level = (args?: { level?: number }) => this.runMatterCommand(
+        item.id, `brightness level ${args?.level}`,
+        // Matter levels are 0-254; the minimum level (1) turns the zone off.
+        () => this.commands.setBrightness(item.id, (args?.level ?? 0) <= 1 ? 0 : (args!.level! * 100) / 254),
+      );
       return {
+        ...(item.metadata?.icl ? { levelControl: { moveToLevel: level, moveToLevelWithOnOff: level } } : {}),
         onOff: {
           on: () => this.runMatterCommand(item.id, 'power on', () => this.commands.setPower(item.id, true)),
           off: () => this.runMatterCommand(item.id, 'power off', () => this.commands.setPower(item.id, false)),

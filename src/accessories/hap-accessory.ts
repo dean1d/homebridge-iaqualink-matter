@@ -124,7 +124,8 @@ export class HapEquipmentAccessory {
       this.service.setCharacteristic(C.Name, name);
       this.service.addOptionalCharacteristic(C.ConfiguredName);
       this.service.setCharacteristic(C.ConfiguredName, name);
-      if (state.metadata?.readOnly) {
+      // ICL zone control is Matter-only; HAP exposes the zone read-only.
+      if (state.metadata?.readOnly || state.metadata?.icl) {
         this.configureReadOnlyCharacteristic(C.On, () => this.state.on ?? false);
         if (state.metadata?.icl || state.brightness !== undefined) {
           this.configureReadOnlyCharacteristic(C.Brightness, () => {

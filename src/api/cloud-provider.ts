@@ -123,6 +123,10 @@ export class CloudIAquaLinkProvider implements IAquaLinkProvider {
       await this.sessionCommand('enable_disable_hpm', { on_off_action: on ? 'on' : 'off' });
       return;
     }
+    if (item.metadata?.icl) {
+      await this.setIclPower(item, on);
+      return;
+    }
     if (item.kind === 'light') {
       if (stringValue(item.metadata?.subtype)) {
         await this.setLightMode(item, on ? 1 : 0);
@@ -135,6 +139,19 @@ export class CloudIAquaLinkProvider implements IAquaLinkProvider {
     }
     if (!command) throw new CloudRequestError(`No verified iAquaLink power command is available for ${id}.`);
     await this.sessionCommand(command);
+  }
+  async setBrightness(id: EquipmentId, percent: number): Promise<void> {
+    this.assertControlEnabled();
+    const item = await this.currentEquipment(id);
+    if (!item.metadata?.icl) throw new CloudRequestError(`${id} does not support brightness control.`);
+    const level = Math.min(100, Math.max(0, Math.round(percent)));
+    if (level === 0) {
+      if (item.on) await this.setIclPower(item, false);
+      return;
+    }
+    if (!item.on) await this.setIclPower(item, true);
+    // Omitting color_id keeps the zone's current color.
+    await this.sessionCommand('set_iclzone_color', { zone_id: this.iclZoneId(item), dim_level: String(level) });
   }
   async setTargetTemperature(id: EquipmentId, temperatureC: number): Promise<void> {
     this.assertControlEnabled();
@@ -388,6 +405,14 @@ export class CloudIAquaLinkProvider implements IAquaLinkProvider {
     if (item.metadata?.readOnly) throw new CloudRequestError(`${id} is read-only because no verified write command is available.`);
     return item;
   }
+  private iclZoneId(item: EquipmentState): string {
+    const zoneId = stringValue(item.metadata?.zoneId);
+    if (!zoneId) throw new CloudRequestError(`ICL zone metadata is unavailable for ${item.id}.`);
+    return zoneId;
+  }
+  private async setIclPower(item: EquipmentState, on: boolean): Promise<void> {
+    await this.sessionCommand('onoff_iclzone', { zone_id: this.iclZoneId(item), on_off_action: on ? 'on' : 'off' });
+  }
   private async setLightMode(item: EquipmentState, mode: number): Promise<void> {
     const aux = stringValue(item.metadata?.aux);
     const subtype = stringValue(item.metadata?.subtype);
@@ -603,7 +628,7 @@ function addIclEquipment(equipment: EquipmentState[], response: JsonObject): voi
         ? { brightness: Math.round(brightness) } : {}),
       // ICL zones are RS-485 devices, not aux relays. Do not route them
       // through set_light or advertise the relay light's color programs.
-      metadata: { readOnly: true, icl: true },
+      metadata: { icl: true, zoneId },
     });
   }
 }

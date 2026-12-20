@@ -38,6 +38,12 @@ export class MockIAquaLinkProvider implements IAquaLinkProvider {
     if ('mode' in item && !on) item.mode = 'off';
   }
 
+  async setBrightness(id: EquipmentId, percent: number): Promise<void> {
+    const item = this.require(id);
+    item.brightness = percent;
+    item.on = percent > 0;
+  }
+
   async setTargetTemperature(id: EquipmentId, temperatureC: number): Promise<void> {
     this.require(id).targetTemperatureC = temperatureC;
   }

@@ -19,7 +19,7 @@ describe('associateMatterAccessory', () => {
       },
     } as unknown as API;
     const commands = {
-      setPower: vi.fn(), setTargetTemperature: vi.fn(),
+      setPower: vi.fn(), setBrightness: vi.fn(), setTargetTemperature: vi.fn(),
       setCoolingTargetTemperature: vi.fn(), setThermostatMode: vi.fn(),
     };
     const publisher = new MatterPublisher(api, { info: vi.fn(), warn: vi.fn(), debug: vi.fn() } as unknown as Logger, commands);
@@ -52,6 +52,28 @@ describe('associateMatterAccessory', () => {
     });
     expect(update).toHaveBeenCalledWith(expect.any(String), 'onOff', { onOff: true });
     expect(update).toHaveBeenCalledWith(expect.any(String), 'levelControl', { currentLevel: 102 });
+  });
+
+  it('routes writable ICL level commands to setBrightness', async () => {
+    const register = vi.fn().mockResolvedValue(undefined);
+    const api = {
+      isMatterEnabled: () => true,
+      hap: { uuid: { generate: (value: string) => value } },
+      matter: { deviceTypes: { DimmableLight: {} }, registerPlatformAccessories: register, status: { InvalidInState: Error } },
+    } as unknown as API;
+    const commands = {
+      setPower: vi.fn().mockResolvedValue(undefined), setBrightness: vi.fn().mockResolvedValue(undefined),
+      setTargetTemperature: vi.fn(), setCoolingTargetTemperature: vi.fn(), setThermostatMode: vi.fn(),
+    };
+    new MatterPublisher(api, { info: vi.fn(), warn: vi.fn(), debug: vi.fn() } as unknown as Logger, commands).publish([{
+      id: 'icl-zone-pool', name: 'Pool Lights', kind: 'light', available: true, on: true, brightness: 45,
+      metadata: { icl: true, zoneId: 'zone-pool' },
+    }]);
+    const handlers = (register.mock.calls[0][2] as MatterAccessory[])[0].handlers as any;
+    await handlers.levelControl.moveToLevelWithOnOff({ level: 127 });
+    await handlers.levelControl.moveToLevel({ level: 1 });
+    expect(commands.setBrightness).toHaveBeenNthCalledWith(1, 'icl-zone-pool', 50);
+    expect(commands.setBrightness).toHaveBeenNthCalledWith(2, 'icl-zone-pool', 0);
   });
 
   it('sets the ownership fields serialized by Homebridge 2.2.1', () => {
@@ -90,6 +112,7 @@ describe('associateMatterAccessory', () => {
     } as unknown as Logger;
     const commands = {
       setPower: vi.fn().mockResolvedValue(undefined),
+      setBrightness: vi.fn().mockResolvedValue(undefined),
       setTargetTemperature: vi.fn().mockResolvedValue(undefined),
       setCoolingTargetTemperature: vi.fn().mockResolvedValue(undefined),
       setThermostatMode: vi.fn().mockResolvedValue(undefined),
