@@ -3,6 +3,7 @@ import type { Logger } from 'homebridge';
 import type { EquipmentId, EquipmentState, SystemSnapshot } from '../types.js';
 import type { IAquaLinkProvider } from './provider.js';
 import { commandLogPrefix } from '../util/command-origin.js';
+import { iclColorId, iclProgramName } from '../util/light-colors.js';
 
 const API_KEY = 'EOOEMOW4YR6QNB07';
 const API_SIGNING_KEY = 'cj7iYKjiKxOqiLcN65PffA';
@@ -151,7 +152,7 @@ export class CloudIAquaLinkProvider implements IAquaLinkProvider {
     }
     if (!item.on) await this.setIclPower(item, true);
     // Omitting color_id keeps the zone's current color.
-    await this.sessionCommand('set_iclzone_color', { zone_id: this.iclZoneId(item), dim_level: String(level) });
+    await this.iclCommand('set_iclzone_color', { zone_id: this.iclZoneId(item), dim_level: String(level) });
   }
   async setTargetTemperature(id: EquipmentId, temperatureC: number): Promise<void> {
     this.assertControlEnabled();
@@ -249,10 +250,24 @@ export class CloudIAquaLinkProvider implements IAquaLinkProvider {
     await this.sessionCommand('switch_hpm_mode', { hpm_mode: 'chill' });
     await this.setPower(id, true);
   }
-  async setLightProgram(id: EquipmentId, program: string): Promise<void> {
+  async setLightProgram(id: EquipmentId, program: string, brightness?: number): Promise<void> {
     this.assertControlEnabled();
     const item = await this.currentEquipment(id);
     if (item.kind !== 'light') throw new CloudRequestError(`${id} is not a light.`);
+    if (item.metadata?.icl) {
+      const colorId = iclColorId(program);
+      if (colorId === undefined) throw new CloudRequestError(`Light program "${program}" is not supported by ${id}.`);
+      if (!item.on) await this.setIclPower(item, true);
+      // dim_level is applied together with the color, so send the wanted level.
+      // The caller's value wins: the cloud can still report a level from before
+      // a brightness command that was just accepted.
+      const level = brightness ?? item.brightness;
+      await this.iclCommand('set_iclzone_color', {
+        zone_id: this.iclZoneId(item), color_id: String(colorId),
+        ...(level ? { dim_level: String(Math.min(100, Math.round(level))) } : {}),
+      });
+      return;
+    }
     const programId = lightProgramId(program, stringValue(item.metadata?.subtype));
     await this.setLightMode(item, programId);
   }
@@ -411,7 +426,12 @@ export class CloudIAquaLinkProvider implements IAquaLinkProvider {
     return zoneId;
   }
   private async setIclPower(item: EquipmentState, on: boolean): Promise<void> {
-    await this.sessionCommand('onoff_iclzone', { zone_id: this.iclZoneId(item), on_off_action: on ? 'on' : 'off' });
+    await this.iclCommand('onoff_iclzone', { zone_id: this.iclZoneId(item), on_off_action: on ? 'on' : 'off' });
+  }
+  private async iclCommand(command: string, parameters: Record<string, string>): Promise<void> {
+    const reply = await this.sessionCommand(command, parameters);
+    // Replies to ICL writes carry is_error; do not report a failed one as applied.
+    if (stateIsOn(reply.is_error)) throw new CloudRequestError(`iAquaLink reported an error for ${command}.`);
   }
   private async setLightMode(item: EquipmentState, mode: number): Promise<void> {
     const aux = stringValue(item.metadata?.aux);
@@ -621,11 +641,13 @@ function addIclEquipment(equipment: EquipmentState[], response: JsonObject): voi
     if (equipment.some((item) => item.id === id)) continue;
     const rawBrightness = stringValue(zone.dim_level).trim();
     const brightness = rawBrightness ? Number(rawBrightness) : NaN;
+    const lightProgram = iclProgramName(Number(stringValue(zone.zoneColor)));
     equipment.push({
       id, name: stringValue(zone.zoneName).trim() || `WaterColors ${zoneId}`,
       kind: 'light', available: true, on: stateIsOn(zone.zoneStatus),
       ...(Number.isFinite(brightness) && brightness >= 0 && brightness <= 100
         ? { brightness: Math.round(brightness) } : {}),
+      ...(lightProgram ? { lightProgram } : {}),
       // ICL zones are RS-485 devices, not aux relays. Do not route them
       // through set_light or advertise the relay light's color programs.
       metadata: { icl: true, zoneId },

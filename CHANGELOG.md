@@ -6,6 +6,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- Matter color control of Infinite WaterColors zones. Zones are now Extended Color Lights; a chosen color selects the nearest of the ten fixed colors with `set_iclzone_color`, keeping the zone's brightness. Color numbers were verified on a real RS-6 controller. Because the Matter device type changes from Dimmable Light, a controller may treat each zone as a new light once after the update.
+- Report the active ICL color or show, and log when it is changed outside HomeKit/Matter.
+
+### Fixed
+
+- Report an ICL command as failed when the controller answers with `is_error` instead of treating it as applied.
+
 ## [1.0.12-beta.2] - 2026-12-19
 
 ### Added

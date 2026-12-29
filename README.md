@@ -85,7 +85,9 @@ Test commands individually after enabling control. The plugin uses undocumented 
 
 ### Infinite WaterColors and OneTouch (beta)
 
-Infinite WaterColors RS-485 zones from `icl_info_list` appear under their zone names as HomeKit lights with power and brightness, and as Matter dimmable lights. Each zone has its own stable ID, independent of relay lights and zone names. Brightness is reported even while a zone is off. Color, white-channel values and shows are not supported. Power and brightness can be changed through Matter (cloud control must be enabled); HomeKit (HAP) access to zones is read-only.
+Infinite WaterColors RS-485 zones from `icl_info_list` appear under their zone names as HomeKit lights with power and brightness, and as Matter color lights. Each zone has its own stable ID, independent of relay lights and zone names. Brightness is reported even while a zone is off. Power, brightness and color can be changed through Matter (cloud control must be enabled); HomeKit (HAP) access to zones is read-only.
+
+A zone shows fixed colors, so a color picked in a Matter app selects the nearest one: Alpine White, Sky Blue, Cobalt Blue, Caribbean Blue, Spring Green, Emerald Green, Emerald Rose, Magenta, Violet or Ruby Red. The app then shows that color instead of the exact one picked. Any white or color temperature selects Alpine White. Light shows and custom RGBW colors cannot be selected; when one is started from iAquaLink, the zone keeps the last fixed color in Matter apps.
 
 Configured OneTouch scenes (`status: "1"`) appear as separate switches with a “OneTouch” prefix, including “OneTouch All OFF”, “OneTouch Spa Mode”, and “OneTouch Clean Mode”. This distinguishes scenes from equipment such as the existing Spa Mode switch. Scene IDs stay unchanged when upgrading from beta.0. Their state follows the controller's reported `state`; it does not infer whether every action in a scene has completed. Set `exposeOneTouchScenes` to `false` and restart Homebridge to hide them.
 
