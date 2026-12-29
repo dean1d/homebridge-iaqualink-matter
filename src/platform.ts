@@ -19,6 +19,7 @@ export class IAquaLinkPlatform implements DynamicPlatformPlugin {
     values: Partial<EquipmentState>;
     expiresAt: number;
   }>();
+  private readonly requestedPrograms = new Map<EquipmentId, string>();
   private readonly provider: IAquaLinkProvider;
   private readonly matterPublisher: MatterPublisher;
   private snapshot?: SystemSnapshot;
@@ -41,6 +42,7 @@ export class IAquaLinkPlatform implements DynamicPlatformPlugin {
       setTargetTemperature: (id, temperatureC) => this.setTargetTemperature(id, temperatureC),
       setCoolingTargetTemperature: (id, temperatureC) => this.setCoolingTargetTemperature(id, temperatureC),
       setThermostatMode: (id, mode) => this.setThermostatMode(id, mode),
+      setIclProgram: (id, program) => this.setIclProgram(id, program),
     });
     api.on('didFinishLaunching', () => void this.launch());
     api.on('shutdown', () => void this.shutdown());
@@ -104,6 +106,26 @@ export class IAquaLinkPlatform implements DynamicPlatformPlugin {
   }
   async setLightProgram(id: EquipmentId, program: string): Promise<void> {
     await this.runCommand(id, () => this.provider.setLightProgram(id, program), () => this.applyOptimisticUpdate(id, { on: true }));
+  }
+
+  // Color of an Infinite WaterColors zone. Dragging across a color wheel sends
+  // a stream of colors that mostly map to the same few programs, and each write
+  // takes seconds, so only the most recent program is sent and repeats of one
+  // that is still settling are dropped.
+  async setIclProgram(id: EquipmentId, program: string): Promise<void> {
+    this.requestedPrograms.set(id, program);
+    let sent = false;
+    await this.runCommand(id, async () => {
+      if (this.requestedPrograms.get(id) !== program) return;
+      const pending = this.pendingStates.get(id)?.values;
+      if (pending?.lightProgram === program && pending.on !== false) return;
+      const brightness = pending?.brightness
+        ?? this.snapshot?.equipment.find((item) => item.id === id)?.brightness;
+      await this.provider.setLightProgram(id, program, brightness);
+      sent = true;
+    }, () => {
+      if (sent) this.applyOptimisticUpdate(id, { on: true, lightProgram: program });
+    });
   }
 
   currentWaterTemperature(id: EquipmentId): number | undefined {

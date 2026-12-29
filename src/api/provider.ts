@@ -8,6 +8,6 @@ export interface IAquaLinkProvider {
   setTargetTemperature(id: EquipmentId, temperatureC: number): Promise<void>;
   setCoolingTargetTemperature(id: EquipmentId, temperatureC: number): Promise<void>;
   setThermostatMode(id: EquipmentId, mode: 'off' | 'heat' | 'cool' | 'auto'): Promise<void>;
-  setLightProgram(id: EquipmentId, program: string): Promise<void>;
+  setLightProgram(id: EquipmentId, program: string, brightness?: number): Promise<void>;
   disconnect(): Promise<void>;
 }

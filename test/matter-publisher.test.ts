@@ -20,7 +20,7 @@ describe('associateMatterAccessory', () => {
     } as unknown as API;
     const commands = {
       setPower: vi.fn(), setBrightness: vi.fn(), setTargetTemperature: vi.fn(),
-      setCoolingTargetTemperature: vi.fn(), setThermostatMode: vi.fn(),
+      setCoolingTargetTemperature: vi.fn(), setThermostatMode: vi.fn(), setIclProgram: vi.fn(),
     };
     const publisher = new MatterPublisher(api, { info: vi.fn(), warn: vi.fn(), debug: vi.fn() } as unknown as Logger, commands);
     const zone: EquipmentState = {
@@ -59,11 +59,11 @@ describe('associateMatterAccessory', () => {
     const api = {
       isMatterEnabled: () => true,
       hap: { uuid: { generate: (value: string) => value } },
-      matter: { deviceTypes: { DimmableLight: {} }, registerPlatformAccessories: register, status: { InvalidInState: Error } },
+      matter: { deviceTypes: { ExtendedColorLight: {} }, registerPlatformAccessories: register, status: { InvalidInState: Error } },
     } as unknown as API;
     const commands = {
       setPower: vi.fn().mockResolvedValue(undefined), setBrightness: vi.fn().mockResolvedValue(undefined),
-      setTargetTemperature: vi.fn(), setCoolingTargetTemperature: vi.fn(), setThermostatMode: vi.fn(),
+      setTargetTemperature: vi.fn(), setCoolingTargetTemperature: vi.fn(), setThermostatMode: vi.fn(), setIclProgram: vi.fn(),
     };
     new MatterPublisher(api, { info: vi.fn(), warn: vi.fn(), debug: vi.fn() } as unknown as Logger, commands).publish([{
       id: 'icl-zone-pool', name: 'Pool Lights', kind: 'light', available: true, on: true, brightness: 45,
@@ -74,6 +74,61 @@ describe('associateMatterAccessory', () => {
     await handlers.levelControl.moveToLevel({ level: 1 });
     expect(commands.setBrightness).toHaveBeenNthCalledWith(1, 'icl-zone-pool', 50);
     expect(commands.setBrightness).toHaveBeenNthCalledWith(2, 'icl-zone-pool', 0);
+  });
+
+  it('publishes a writable ICL zone as a color light and sends the nearest fixed color', async () => {
+    const register = vi.fn().mockResolvedValue(undefined);
+    const update = vi.fn().mockResolvedValue(undefined);
+    const extendedColorLight = {};
+    const api = {
+      isMatterEnabled: () => true,
+      hap: { uuid: { generate: (value: string) => value } },
+      matter: {
+        deviceTypes: { ExtendedColorLight: extendedColorLight },
+        registerPlatformAccessories: register, updateAccessoryState: update,
+      },
+    } as unknown as API;
+    const setIclProgram = vi.fn().mockResolvedValue(undefined);
+    const commands = {
+      setPower: vi.fn(), setBrightness: vi.fn(), setTargetTemperature: vi.fn(),
+      setCoolingTargetTemperature: vi.fn(), setThermostatMode: vi.fn(), setIclProgram,
+    };
+    const zone: EquipmentState = {
+      id: 'icl-1', name: 'Pool Lights', kind: 'light', available: true, on: true, brightness: 45,
+      lightProgram: 'Magenta', metadata: { icl: true, zoneId: '1' },
+    };
+    const publisher = new MatterPublisher(api, { info: vi.fn(), warn: vi.fn(), debug: vi.fn() } as unknown as Logger, commands);
+    publisher.publish([zone]);
+    const accessory = (register.mock.calls[0][2] as MatterAccessory[])[0];
+    expect(accessory.deviceType).toBe(extendedColorLight);
+    expect(accessory.clusters?.colorControl).toMatchObject({
+      currentHue: 213, currentSaturation: 229, currentX: expect.any(Number), currentY: expect.any(Number),
+      colorTemperatureMireds: expect.any(Number), coupleColorTempToLevelMinMireds: expect.any(Number),
+    });
+    const color = (accessory.handlers as any).colorControl;
+    await color.moveToHueAndSaturationLogic({ hue: 155, saturation: 224 });
+    // matter.js follows a combined command with these two.
+    await color.moveToHueLogic({ targetHue: 155, isEnhancedHue: false });
+    await color.moveToSaturationLogic({ targetSaturation: 224 });
+    await color.moveToHueLogic({ targetHue: 250, isEnhancedHue: false });
+    await color.moveToHueLogic({ targetHue: 40_000, isEnhancedHue: true });
+    await color.moveToSaturationLogic({ targetSaturation: 0 });
+    await color.moveToColorLogic({ targetX: 0.15 * 65_536, targetY: 0.06 * 65_536 });
+    await color.moveToColorTemperatureLogic({ colorTemperatureMireds: 300 });
+    expect(setIclProgram.mock.calls).toEqual([
+      ['icl-1', 'Cobalt Blue'], ['icl-1', 'Ruby Red'], ['icl-1', 'Cobalt Blue'],
+      ['icl-1', 'Alpine White'], ['icl-1', 'Cobalt Blue'], ['icl-1', 'Alpine White'],
+    ]);
+    await expect(color.stopAllColorMovement()).resolves.toBeUndefined();
+    const colorUpdates = () => update.mock.calls.filter(([, cluster]) => cluster === 'colorControl');
+    await publisher.update([{ ...zone, lightProgram: 'Ruby Red' }]);
+    expect(colorUpdates()).toEqual([['iaqualink:matter:v7:icl-1', 'colorControl', {
+      colorMode: 0, enhancedColorMode: 0, currentHue: 250, currentSaturation: 229,
+      currentX: expect.any(Number), currentY: expect.any(Number),
+    }]]);
+    // A show has no single color to report.
+    await publisher.update([{ ...zone, lightProgram: 'Fat Tuesday' }]);
+    expect(colorUpdates()).toHaveLength(1);
   });
 
   it('sets the ownership fields serialized by Homebridge 2.2.1', () => {
@@ -116,6 +171,7 @@ describe('associateMatterAccessory', () => {
       setTargetTemperature: vi.fn().mockResolvedValue(undefined),
       setCoolingTargetTemperature: vi.fn().mockResolvedValue(undefined),
       setThermostatMode: vi.fn().mockResolvedValue(undefined),
+      setIclProgram: vi.fn().mockResolvedValue(undefined),
     };
     const equipment: EquipmentState[] = [
       { id: 'spa-mode', name: 'Spa Mode', kind: 'switch', available: true },

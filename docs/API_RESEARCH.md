@@ -118,6 +118,20 @@ The reference client shows these future semantics:
   commands. Program cycling can take up to two minutes, so future light writes
   must remain serialized and coalesced.
 
+ICL zones (Infinite WaterColors over RS-485), verified on an RS-6:
+
+- `onoff_iclzone` takes `zone_id` and `on_off_action` (`on`/`off`).
+- `set_iclzone_color` takes `zone_id` with `color_id`, `dim_level` or both.
+  Omitting `color_id` keeps the color.
+- `color_id` 1-15: Alpine White, Sky Blue, Cobalt Blue, Caribbean Blue, Spring
+  Green, Emerald Green, Emerald Rose, Magenta, Violet, Slow Color Splash, Fast
+  Color Splash, America The Beautiful, Fat Tuesday, Disco Tech, Ruby Red. 16
+  shows the stored custom color. `iaqualink-py` lists Ruby Red as 8, which does
+  not match.
+- `icl_info_list` in `get_devices` reports the same number as `zoneColor`, or
+  `0` while the zone is off.
+- Replies carry `is_error`, which was false for every command tested.
+
 No SWG write has been established, so none may be invented.
 
 ## Privacy and diagnostics

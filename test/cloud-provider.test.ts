@@ -125,6 +125,56 @@ describe('CloudIAquaLinkProvider', () => {
     expect(urls[1].has('color_id')).toBe(false);
   });
 
+  const iclProvider = (zones: object[], reply: object = { is_error: false }) => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(response(login)).mockResolvedValueOnce(response(systems))
+      .mockResolvedValueOnce(response(home)).mockResolvedValueOnce(response({ icl_info_list: zones }))
+      .mockImplementation(async () => response(reply));
+    return {
+      cloud: provider(fetchMock, { enableCloudControl: true }),
+      writes: () => fetchMock.mock.calls.slice(4).map(([url]) => {
+        const { command, zone_id, color_id, dim_level } = Object.fromEntries(new URL(String(url)).searchParams);
+        return { command, zone_id, color_id, dim_level };
+      }),
+    };
+  };
+  const litZone = { zoneId: '1', zoneName: 'Pool Lights', zoneStatus: 'on', zoneColor: '13', zoneColorVal: 'Fat Tuesday', dim_level: '45' };
+
+  it('reports the color of an ICL zone only while the controller gives one', async () => {
+    const { cloud } = iclProvider([litZone, { ...litZone, zoneId: '2', zoneStatus: 'off', zoneColor: '0', zoneColorVal: 'off' }]);
+    const { equipment } = await cloud.getSnapshot();
+    expect(equipment.find((item) => item.id === 'icl-1')).toMatchObject({ lightProgram: 'Fat Tuesday' });
+    expect(equipment.find((item) => item.id === 'icl-2')).not.toHaveProperty('lightProgram');
+  });
+
+  it('sends an ICL color with the current brightness, or the one the caller wants', async () => {
+    const first = iclProvider([litZone]);
+    await first.cloud.setLightProgram('icl-1', 'Ruby Red');
+    expect(first.writes()).toEqual([{ command: 'set_iclzone_color', zone_id: '1', color_id: '15', dim_level: '45' }]);
+    const second = iclProvider([litZone]);
+    await second.cloud.setLightProgram('icl-1', 'Magenta', 80);
+    expect(second.writes()).toEqual([{ command: 'set_iclzone_color', zone_id: '1', color_id: '8', dim_level: '80' }]);
+  });
+
+  it('turns an ICL zone on before coloring it', async () => {
+    const { cloud, writes } = iclProvider([{ ...litZone, zoneStatus: 'off', zoneColor: '0' }]);
+    await cloud.setLightProgram('icl-1', 'Sky Blue');
+    expect(writes().map((write) => write.command)).toEqual(['onoff_iclzone', 'set_iclzone_color']);
+  });
+
+  it('rejects unknown ICL programs without sending anything', async () => {
+    const { cloud, writes } = iclProvider([litZone]);
+    await expect(cloud.setLightProgram('icl-1', 'Custom Color')).rejects.toThrow('not supported');
+    expect(writes()).toEqual([]);
+  });
+
+  it.each([true, 'true'])('fails an ICL command answered with is_error %s', async (isError) => {
+    await expect(iclProvider([litZone], { is_error: isError }).cloud.setLightProgram('icl-1', 'Violet'))
+      .rejects.toThrow('error for set_iclzone_color');
+    await expect(iclProvider([litZone], { is_error: isError }).cloud.setPower('icl-1', false))
+      .rejects.toThrow('error for onoff_iclzone');
+  });
+
   it('reports login failure without response details', async () => {
     const fetchMock = vi.fn(async () => response({ password: 'leaked-secret' }, 401));
     await expect(provider(fetchMock).connect()).rejects.toBeInstanceOf(CloudAuthenticationError);

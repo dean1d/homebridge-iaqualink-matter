@@ -2,6 +2,7 @@ import { devices } from 'homebridge';
 import type { API, Logger, MatterAccessory } from 'homebridge';
 import type { EquipmentState } from '../types.js';
 import { PLUGIN_NAME, PLATFORM_NAME } from '../settings.js';
+import { hueSaturationToXy, iclFixedColor, nearestIclProgram, xyToHueSaturation } from '../util/light-colors.js';
 import { commandLogPrefix, runWithCommandOrigin } from '../util/command-origin.js';
 
 interface MatterCommands {
@@ -10,6 +11,7 @@ interface MatterCommands {
   setTargetTemperature(id: EquipmentState['id'], temperatureC: number): Promise<void>;
   setCoolingTargetTemperature(id: EquipmentState['id'], temperatureC: number): Promise<void>;
   setThermostatMode(id: EquipmentState['id'], mode: 'off' | 'heat' | 'cool' | 'auto'): Promise<void>;
+  setIclProgram(id: EquipmentState['id'], program: string): Promise<void>;
 }
 
 type OwnedMatterAccessory = MatterAccessory & {
@@ -116,6 +118,8 @@ export class MatterPublisher {
               currentLevel: Math.round(item.brightness * 254 / 100),
             });
           }
+          const color = this.colorState(item);
+          if (color) await this.api.matter.updateAccessoryState(uuid, 'colorControl', color);
         } else {
           await this.api.matter.updateAccessoryState(uuid, 'thermostat', this.thermostatState(item));
         }
@@ -128,6 +132,7 @@ export class MatterPublisher {
   private deviceType(item: EquipmentState) {
     const types = this.api.matter!.deviceTypes;
     if (item.kind === 'temperature') return types.TemperatureSensor;
+    if (this.hasColor(item)) return types.ExtendedColorLight;
     if (item.kind === 'light') return item.metadata?.icl || item.brightness !== undefined ? types.DimmableLight : types.OnOffLight;
     if (item.kind === 'thermostat') {
       return devices.ThermostatDevice.with(
@@ -141,6 +146,27 @@ export class MatterPublisher {
     }
     if (item.kind === 'switch') return types.OnOffOutlet;
     return undefined;
+  }
+
+  private hasColor(item: EquipmentState): boolean {
+    return item.metadata?.icl === true && !item.metadata.readOnly;
+  }
+
+  // Shows, the stored custom color and a zone that is off have no color to
+  // report; leave whatever the controller of this accessory last displayed.
+  private colorState(item: EquipmentState) {
+    const color = this.hasColor(item) ? iclFixedColor(item.lightProgram) : undefined;
+    return color && this.matterColor(color.hue, color.saturation);
+  }
+
+  private matterColor(hue: number, saturation: number) {
+    const { x, y } = hueSaturationToXy(hue, saturation);
+    return {
+      // Matter enum: CurrentHueAndCurrentSaturation=0.
+      colorMode: 0, enhancedColorMode: 0,
+      currentHue: Math.round(hue * 254 / 360), currentSaturation: Math.round(saturation * 254 / 100),
+      currentX: Math.round(x * 65_536), currentY: Math.round(y * 65_536),
+    };
   }
 
   private clusters(item: EquipmentState): NonNullable<MatterAccessory['clusters']> {
@@ -159,6 +185,16 @@ export class MatterPublisher {
           ...(item.brightness === undefined ? {} : { currentLevel: Math.round(item.brightness * 254 / 100) }),
         },
       }),
+      ...(this.hasColor(item) ? {
+        colorControl: {
+          // Homebridge restores the cluster's features from these attributes
+          // after a restart, so always declare hue/saturation, xy and mireds.
+          ...(this.colorState(item) ?? this.matterColor(0, 0)),
+          // Extended Color Light requires color temperature; any white maps to Alpine White.
+          colorTemperatureMireds: 200, colorTempPhysicalMinMireds: 153, colorTempPhysicalMaxMireds: 500,
+          coupleColorTempToLevelMinMireds: 153,
+        },
+      } : {}),
     };
     if (item.kind === 'switch') return { onOff: { onOff: item.on ?? false } };
     return { thermostat: this.thermostatState(item) };
@@ -253,6 +289,7 @@ export class MatterPublisher {
       );
       return {
         ...(item.metadata?.icl ? { levelControl: { moveToLevel: level, moveToLevelWithOnOff: level } } : {}),
+        ...(this.hasColor(item) ? { colorControl: this.colorHandlers(item.id) } : {}),
         onOff: {
           on: () => this.runMatterCommand(item.id, 'power on', () => this.commands.setPower(item.id, true)),
           off: () => this.runMatterCommand(item.id, 'power off', () => this.commands.setPower(item.id, false)),
@@ -295,6 +332,45 @@ export class MatterPublisher {
       };
     }
     return {};
+  }
+
+  // A zone shows one of its fixed colors, so every request goes to the nearest.
+  private colorHandlers(id: EquipmentState['id']): NonNullable<MatterAccessory['handlers']>['colorControl'] {
+    const select = (program: string) => this.runMatterCommand(
+      id, `color ${program}`, () => this.commands.setIclProgram(id, program),
+    );
+    const current = () => iclFixedColor(this.states.get(id)?.lightProgram);
+    // matter.js applies a combined hue/saturation command by calling the hue
+    // and then the saturation handler. Skip those two follow-ups: they would
+    // send the same color twice more.
+    let followUps: { hue?: number; saturation?: number; until: number } = { until: 0 };
+    const isFollowUp = (key: 'hue' | 'saturation', value: number) => {
+      if (Date.now() > followUps.until || followUps[key] !== value) return false;
+      delete followUps[key];
+      return true;
+    };
+    return {
+      moveToHueAndSaturationLogic: async ({ hue, saturation }) => {
+        await select(nearestIclProgram(hue * 360 / 254, saturation * 100 / 254));
+        followUps = { hue, saturation, until: Date.now() + 2_000 };
+      },
+      moveToHueLogic: async ({ targetHue, isEnhancedHue }) => {
+        if (!isEnhancedHue && isFollowUp('hue', targetHue)) return;
+        await select(nearestIclProgram(targetHue * 360 / (isEnhancedHue ? 65_535 : 254), current()?.saturation ?? 100));
+      },
+      moveToSaturationLogic: async ({ targetSaturation }) => {
+        if (isFollowUp('saturation', targetSaturation)) return;
+        await select(nearestIclProgram(current()?.hue ?? 0, targetSaturation * 100 / 254));
+      },
+      moveToColorLogic: ({ targetX, targetY }) => {
+        const { hue, saturation } = xyToHueSaturation(targetX / 65_536, targetY / 65_536);
+        return select(nearestIclProgram(hue, saturation));
+      },
+      moveToColorTemperatureLogic: () => select('Alpine White'),
+      // Called on every change between hue/saturation, xy and mireds. Without
+      // a handler Homebridge throws outside the command and the process exits.
+      stopAllColorMovement: async () => undefined,
+    };
   }
 
   private runMatterCommand(id: EquipmentState['id'], action: string, command: () => Promise<void>): Promise<void> {
