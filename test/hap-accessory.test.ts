@@ -38,6 +38,27 @@ describe('HAP monitoring accessories', () => {
     expect(brightness.value).toBe(40);
   });
 
+  it('publishes a variable-speed pump as a read-only switch that is unknown when unread', async () => {
+    const accessory = Object.assign(new Accessory('Pool ePump', uuid.generate('vsp-test')), { context: {} });
+    const platform = {
+      Characteristic, Service, api: { hap: { HapStatusError, HAPStatus } }, setPower: vi.fn(),
+    } as unknown as IAquaLinkPlatform;
+    const state: EquipmentState = {
+      id: 'vsp-5', name: 'Pool ePump', kind: 'switch', available: true, on: true, pumpSpeed: 'Pool (2750)',
+      metadata: { readOnly: true, variableSpeedPump: true },
+    };
+    const hap = new HapEquipmentAccessory(platform, accessory as unknown as PlatformAccessory, state);
+    hap.update(state);
+    const power = accessory.getService(Service.Switch)!.getCharacteristic(Characteristic.On);
+    expect(await power.handleGetRequest()).toBe(true);
+    await expect(power.handleSetRequest(false)).rejects.toBeDefined();
+    hap.update({ ...state, available: false, on: undefined });
+    await expect(power.handleGetRequest()).rejects.toBeDefined();
+    hap.update({ ...state, on: false });
+    expect(await power.handleGetRequest()).toBe(false);
+    expect(platform.setPower).not.toHaveBeenCalled();
+  });
+
   it('publishes OneTouch scene state as a read-only switch', async () => {
     const accessory = Object.assign(new Accessory('Clean Mode', uuid.generate('scene-test')), { context: {} });
     const platform = {

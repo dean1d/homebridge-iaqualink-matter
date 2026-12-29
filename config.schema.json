@@ -30,6 +30,12 @@
         "type": "boolean",
         "default": true
       },
+      "exposeVariableSpeedPumps": {
+        "title": "Expose Variable-Speed Pumps",
+        "description": "Show each variable-speed pump as a monitoring switch that is on while one of its speeds is running, including scheduled runs.",
+        "type": "boolean",
+        "default": true
+      },
       "poolLightProgram": {
         "title": "Pool Light Program",
         "type": "string",
@@ -47,7 +53,7 @@
   },
   "layout": [
     "name", "username", "password", "enableCloudControl", "pollIntervalSeconds",
-    "exposeLightShows", "exposeOneTouchScenes",
+    "exposeLightShows", "exposeOneTouchScenes", "exposeVariableSpeedPumps",
     "poolLightProgram", "spaLightProgram", "diagnosticMode", "useMockApi"
   ]
 }

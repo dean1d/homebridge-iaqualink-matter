@@ -8,6 +8,7 @@ export interface IAquaLinkConfig extends PlatformConfig {
   diagnosticMode?: boolean;
   exposeLightShows?: boolean;
   exposeOneTouchScenes?: boolean;
+  exposeVariableSpeedPumps?: boolean;
   poolLightProgram?: string;
   spaLightProgram?: string;
   useMockApi?: boolean;
@@ -37,7 +38,8 @@ export type EquipmentId =
   | 'swg'
   | `aux-${string}`
   | `icl-${string}`
-  | `onetouch-${string}`;
+  | `onetouch-${string}`
+  | `vsp-${string}`;
 
 export interface EquipmentState {
   id: EquipmentId;
@@ -51,6 +53,8 @@ export interface EquipmentState {
   mode?: 'off' | 'heat' | 'cool' | 'auto';
   currentAction?: 'off' | 'idle' | 'heating' | 'cooling';
   lightProgram?: string;
+  /** Speed preset a variable-speed pump is running, with its configured speed. */
+  pumpSpeed?: string;
   brightness?: number;
   lightPrograms?: string[];
   metadata?: Record<string, unknown>;

@@ -103,6 +103,7 @@ export class MatterPublisher {
           reachable: item.available,
           ...(item.metadata?.oneTouch ? { nodeLabel: item.name } : {}),
         });
+        if (item.metadata?.variableSpeedPump && !item.available) continue; // Unknown is not off.
         if (item.kind === 'temperature') {
           await this.api.matter.updateAccessoryState(uuid, 'temperatureMeasurement', {
             measuredValue: item.available && item.currentTemperatureC !== undefined
