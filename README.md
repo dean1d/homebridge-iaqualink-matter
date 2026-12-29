@@ -26,6 +26,7 @@ Homebridge 2 platform plugin for Jandy iAquaLink pool and spa controllers. It di
 - Serialized cloud commands, polling, retries, and temporary setpoint confirmation while iAquaLink updates
 - Sanitized diagnostic snapshots that exclude credentials and account identifiers
 - Read-only salt-water chlorinator status when reported by the controller
+- Read-only running state of variable-speed pumps, including scheduled runs
 
 ## Requirements
 
@@ -72,6 +73,7 @@ The recommended configuration method is the Homebridge UI. A minimal manual conf
 | `pollIntervalSeconds` | `30` | Cloud polling interval from 15 to 300 seconds. |
 | `exposeLightShows` | `true` | Expose each discovered Jandy light color and show as a momentary HomeKit switch. Disable for a simpler HomeKit layout. |
 | `exposeOneTouchScenes` | `true` | Expose configured OneTouch scenes by label as monitoring switches. Beta support reports state only; scene commands are disabled. |
+| `exposeVariableSpeedPumps` | `true` | Show each variable-speed pump as a monitoring switch. Uses one extra request per pump on every poll. |
 | `poolLightProgram` | `Caribbean Blue` | Program selected when the Matter pool light is turned on.  Matter does not currently support multiple switches under one device, so you must sellect a default light color if you are using Matter to turn the light on and off. |
 | `spaLightProgram` | `Caribbean Blue` | Program selected when the Matter spa light is turned on. Matter does not currently support multiple switches under one device, so you must sellect a default light color if you are using Matter to turn the light on and off. |
 | `diagnosticMode` | `false` | Log sanitized equipment snapshots for troubleshooting. |
@@ -90,6 +92,12 @@ Infinite WaterColors RS-485 zones from `icl_info_list` appear under their zone n
 Configured OneTouch scenes (`status: "1"`) appear as separate switches with a “OneTouch” prefix, including “OneTouch All OFF”, “OneTouch Spa Mode”, and “OneTouch Clean Mode”. This distinguishes scenes from equipment such as the existing Spa Mode switch. Scene IDs stay unchanged when upgrading from beta.0. Their state follows the controller's reported `state`; it does not infer whether every action in a scene has completed. Set `exposeOneTouchScenes` to `false` and restart Homebridge to hide them.
 
 OneTouch scenes are **monitoring only**, even with cloud control enabled: HomeKit characteristics are read-only and Matter requests return an error. ICL zones are monitoring-only over HomeKit but controllable over Matter. Change a zone or scene from iAquaLink and allow one polling interval to check the reported state. OneTouch scenes previously recognized by equipment labels now use separate scene IDs and no longer issue unverified scene commands.
+
+### Variable-speed pumps
+
+Each pump in the controller's variable-speed pump table appears as a separate **monitoring** switch under its iAquaLink name. It is on while one of the pump's speed presets is active. “Filter Pump” is a different item: it is the controller's own filter-pump button, and it can stay off while a schedule runs the pump at a preset. Use the variable-speed pump switch to see whether that pump is running.
+
+The Homebridge log names the preset and its configured speed when they change. That speed is the preset's setting, not a measured value. If the pump cannot be read, it shows as not responding instead of off. Changing pump speeds is not supported. Set `exposeVariableSpeedPumps` to `false` and restart Homebridge to hide these switches.
 
 After the cloud accepts a temperature change, iAquaLink may still return the previous setpoint for one or more polls. The plugin temporarily retains the accepted setpoint for at least 60 seconds (or two polling intervals) so HomeKit and Matter do not jump back to stale values. This command-confirmation behavior is automatic and does not need a separate setting.
 

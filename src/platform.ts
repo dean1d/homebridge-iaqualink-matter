@@ -34,6 +34,7 @@ export class IAquaLinkPlatform implements DynamicPlatformPlugin {
       : new CloudIAquaLinkProvider(log, config.username, config.password, {
           enableCloudControl: config.enableCloudControl !== false,
           exposeOneTouchScenes: config.exposeOneTouchScenes !== false,
+          exposeVariableSpeedPumps: config.exposeVariableSpeedPumps !== false,
         });
     this.matterPublisher = new MatterPublisher(api, log, {
       setPower: (id, on) => this.setPower(id, on),
@@ -228,7 +229,9 @@ export class IAquaLinkPlatform implements DynamicPlatformPlugin {
       if (!old) continue;
       const changes: string[] = [];
       if (old.on !== undefined && item.on !== undefined && old.on !== item.on) {
-        changes.push(item.on ? 'turned on' : 'turned off');
+        changes.push(item.on ? `turned on${item.pumpSpeed ? ` at ${item.pumpSpeed}` : ''}` : 'turned off');
+      } else if (old.pumpSpeed && item.pumpSpeed && old.pumpSpeed !== item.pumpSpeed) {
+        changes.push(`speed ${old.pumpSpeed} -> ${item.pumpSpeed}`);
       }
       if (old.mode !== undefined && item.mode !== undefined && old.mode !== item.mode) {
         changes.push(`mode ${old.mode} -> ${item.mode}`);

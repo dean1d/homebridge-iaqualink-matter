@@ -24,6 +24,7 @@ export interface CloudProviderOptions {
   fetch?: Fetch;
   enableCloudControl?: boolean;
   exposeOneTouchScenes?: boolean;
+  exposeVariableSpeedPumps?: boolean;
   requestTimeoutMs?: number;
   maxRetries?: number;
   retryBaseDelayMs?: number;
@@ -50,6 +51,7 @@ export class CloudIAquaLinkProvider implements IAquaLinkProvider {
   private readonly fetch: Fetch;
   private readonly enableCloudControl: boolean;
   private readonly exposeOneTouchScenes: boolean;
+  private readonly exposeVariableSpeedPumps: boolean;
   private readonly requestTimeoutMs: number;
   private readonly maxRetries: number;
   private readonly retryBaseDelayMs: number;
@@ -66,6 +68,8 @@ export class CloudIAquaLinkProvider implements IAquaLinkProvider {
   private connected = false;
   private temperatureScale = 'F';
   private heatPumpPresent = false;
+  private pumps?: { slot: string; name: string }[];
+  private pumpDiscoveryFailures = 0;
 
   constructor(
     private readonly log: Logger,
@@ -76,6 +80,7 @@ export class CloudIAquaLinkProvider implements IAquaLinkProvider {
     this.fetch = options.fetch ?? globalThis.fetch;
     this.enableCloudControl = options.enableCloudControl ?? false;
     this.exposeOneTouchScenes = options.exposeOneTouchScenes ?? true;
+    this.exposeVariableSpeedPumps = options.exposeVariableSpeedPumps ?? true;
     this.requestTimeoutMs = options.requestTimeoutMs ?? 10_000;
     this.maxRetries = options.maxRetries ?? 2;
     this.retryBaseDelayMs = options.retryBaseDelayMs ?? 250;
@@ -91,6 +96,13 @@ export class CloudIAquaLinkProvider implements IAquaLinkProvider {
   }
 
   async getSnapshot(): Promise<SystemSnapshot> {
+    const snapshot = await this.readSnapshot();
+    if (this.exposeVariableSpeedPumps) snapshot.equipment.push(...await this.readPumps());
+    return snapshot;
+  }
+
+  /** Everything commands need to know. Pumps are read-only and cost extra requests, so they are left out. */
+  private async readSnapshot(): Promise<SystemSnapshot> {
     if (!this.connected) await this.connect();
     const homeResponse = await this.sessionCommand('get_home', {
       attached_test: 'true',
@@ -162,7 +174,7 @@ export class CloudIAquaLinkProvider implements IAquaLinkProvider {
       return;
     }
     const value = this.temperatureForApi(temperatureC, 34, 104);
-    const snapshot = await this.getSnapshot();
+    const snapshot = await this.readSnapshot();
     const current = snapshot.equipment.find((item) => item.id === id)?.targetTemperatureC;
     if (current !== undefined && Math.abs(current - temperatureC) < 0.05) return;
     if (this.heatPumpPresent) {
@@ -206,7 +218,7 @@ export class CloudIAquaLinkProvider implements IAquaLinkProvider {
     await this.sessionCommand('setpoint_hpm_temp', {
       poolchillsetpointtemp: this.temperatureForApi(temperatureC, 39, 104),
     });
-    const snapshot = await this.getSnapshot();
+    const snapshot = await this.readSnapshot();
     const heatTemperatureC = snapshot.equipment.find(
       (item) => item.id === 'pool-heater',
     )?.targetTemperatureC;
@@ -266,6 +278,53 @@ export class CloudIAquaLinkProvider implements IAquaLinkProvider {
     }, false);
     if (!isJsonObject(data)) throw new CloudAuthenticationError('iAquaLink returned an invalid authentication session.');
     this.applyAuthentication(data);
+  }
+
+  private async readPumps(): Promise<EquipmentState[]> {
+    this.pumps ??= await this.discoverPumps();
+    const states: EquipmentState[] = [];
+    for (const pump of this.pumps ?? []) {
+      const base = {
+        id: `vsp-${pump.slot}` as EquipmentId, name: pump.name, kind: 'switch' as const,
+        metadata: { readOnly: true, variableSpeedPump: true },
+      };
+      let running: { on: boolean; pumpSpeed?: string } | undefined;
+      try {
+        running = runningSpeed(await this.sessionCommand('get_vsp_speedauxinfo', { slot_id: pump.slot }));
+      } catch (error) {
+        // A pump that cannot be read must not hide the rest of the equipment.
+        this.log.debug(`${pump.name} was not read: ${error instanceof Error ? error.message : String(error)}`);
+      }
+      states.push(running ? { ...base, available: true, ...running } : { ...base, available: false });
+    }
+    return states;
+  }
+
+  // The controller has a fixed table of pump slots; appId 0 marks an empty one.
+  private async discoverPumps(): Promise<{ slot: string; name: string }[]> {
+    try {
+      const models = await this.sessionCommand('get_vsp_appmodelserials');
+      const slots = objectArray(models.vsp_app_model_serials)
+        .filter((entry) => Number(stringValue(entry.appId)) > 0)
+        .map((entry) => stringValue(entry.pumpId).trim())
+        .filter((slot) => /^\d{1,3}$/.test(slot));
+      if (slots.length === 0) return [];
+      const names = objectArray((await this.sessionCommand('get_vsp_names')).vsp_names);
+      return [...new Set(slots)].map((slot) => ({
+        slot,
+        name: stringValue(names.find((entry) => stringValue(entry.pumpId).trim() === slot)?.pumpName).trim()
+          || `Pump ${slot}`,
+      }));
+    } catch (error) {
+      // Accessories are created from the first successful poll only, and cached
+      // ones missing from it are removed. So retry a connection problem on the
+      // next poll before concluding that this controller has no such pumps.
+      this.pumpDiscoveryFailures += 1;
+      const refused = error instanceof CloudRequestError && error.status !== undefined;
+      if (!refused && this.pumpDiscoveryFailures < 3) throw error;
+      this.log.debug(`Variable-speed pumps are unavailable: ${error instanceof Error ? error.message : String(error)}`);
+      return [];
+    }
   }
 
   private async refreshAuthentication(): Promise<void> {
@@ -399,7 +458,7 @@ export class CloudIAquaLinkProvider implements IAquaLinkProvider {
     if (!this.enableCloudControl) throw new Error('Cloud control is disabled. Enable it in the plugin settings before testing writes.');
   }
   private async currentEquipment(id: EquipmentId): Promise<EquipmentState> {
-    const snapshot = await this.getSnapshot();
+    const snapshot = await this.readSnapshot();
     const item = snapshot.equipment.find((candidate) => candidate.id === id);
     if (!item) throw new CloudRequestError(`Equipment ${id} is not available.`);
     if (item.metadata?.readOnly) throw new CloudRequestError(`${id} is read-only because no verified write command is available.`);
@@ -451,6 +510,7 @@ function stringValue(value: unknown): string {
   if (typeof value === 'string') return value;
   return typeof value === 'number' ? String(value) : '';
 }
+function objectArray(value: unknown): JsonObject[] { return Array.isArray(value) ? value.filter(isJsonObject) : []; }
 function flattenObjectArray(value: unknown): JsonObject {
   return Array.isArray(value) ? Object.assign({}, ...value.filter(isJsonObject)) : {};
 }
@@ -587,6 +647,19 @@ function addAuxEquipment(equipment: EquipmentState[], response: JsonObject): voi
       ...(light ? { lightPrograms: LIGHT_PROGRAMS } : {}),
     });
   }
+}
+/** Which speed preset a pump is running, or undefined when the reply does not say. */
+function runningSpeed(response: JsonObject): { on: boolean; pumpSpeed?: string } | undefined {
+  const presets = objectArray(response.vsp_speedInfo);
+  const status = stringValue(response.device_status).toLowerCase();
+  const flags = presets.map((preset) => String(preset.enabled).toLowerCase());
+  if (stateIsOn(response.is_error) || (status && status !== 'online') || presets.length === 0
+    || flags.some((flag) => flag !== 'true' && flag !== 'false')) return undefined;
+  const active = presets[flags.indexOf('true')];
+  if (!active) return { on: false };
+  const name = stringValue(active.speedName).trim() || `Speed ${stringValue(active.speedid)}`;
+  const speed = stringValue(active.speedvalue);
+  return { on: true, pumpSpeed: speed ? `${name} (${speed})` : name };
 }
 function auxEquipmentId(label: string): EquipmentId | undefined {
   if (label.includes('pool') && label.includes('light')) return 'pool-light';

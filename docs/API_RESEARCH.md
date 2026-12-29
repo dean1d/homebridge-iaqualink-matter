@@ -79,6 +79,15 @@ scene switches. Node's built-in `fetch` is sufficient; requests have a
 10-second timeout and retry transient transport/5xx failures with bounded
 exponential backoff.
 
+Variable-speed pumps use three read commands:
+
+- `get_vsp_appmodelserials` lists every pump slot; `appId` 0 marks an empty one.
+  The reply includes pump serials, which must not be kept or logged.
+- `get_vsp_names` gives the pump names by `pumpId`.
+- `get_vsp_speedauxinfo` with `slot_id` gives the speed presets. `enabled` is
+  the string `"true"` on the preset that is running. On an RS-6 with an ePump,
+  this was observed during a scheduled run while `pool_pump` stayed `0`.
+
 ## Device mapping for the RS4 Combo preview
 
 | Remote source | Provider equipment |

@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- Show each variable-speed pump (Jandy ePump and others in the controller's pump table) as a read-only switch that is on while one of its speed presets is running. This includes scheduled runs, during which the controller reports “Filter Pump” as off. The active preset and its configured speed are logged when they change. Add `exposeVariableSpeedPumps` (default `true`) to disable it.
+
 ## [1.0.12-beta.2] - 2026-12-19
 
 ### Added

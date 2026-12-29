@@ -38,6 +38,7 @@ function provider(fetchMock: ReturnType<typeof vi.fn>, overrides = {}) {
     fetch: fetchMock as typeof fetch,
     sleep: vi.fn(async () => undefined),
     now: () => 1_750_000_000_000,
+    exposeVariableSpeedPumps: false,
     ...overrides,
   });
 }
@@ -362,5 +363,109 @@ describe('CloudIAquaLinkProvider', () => {
     const commandUrl = new URL(String(fetchMock.mock.calls[4][0]));
     expect(commandUrl.searchParams.get('command')).toBe('setpoint_hpm_temp');
     expect(commandUrl.searchParams.get('spaheatsetpointtemp')).toBe('104');
+  });
+
+  describe('variable-speed pumps', () => {
+    const table = {
+      get_vsp_appmodelserials: { is_error: false, vsp_app_model_serials: [
+        { pumpId: 1, appId: 0, appName: 'Not Installed', pumpSerial: '' },
+        { pumpId: 5, appId: 1, appName: 'Filtration', pumpSerial: 'private-serial' },
+      ] },
+      get_vsp_names: { is_error: false, vsp_names: [{ pumpId: 1, pumpName: 'Pump1' }, { pumpId: 5, pumpName: 'Pool ePump' }] },
+    };
+    const speeds = (pool: unknown, extra: object = {}) => ({
+      is_error: false, device_status: 'Online', minSpeed: 600, maxSpeed: 3450, vsp_speedInfo: [
+        { speedid: 1, speedName: 'Pool', speedvalue: 2750, enabled: pool },
+        { speedid: 2, speedName: 'Spa', speedvalue: 3450, enabled: 'false' },
+      ], ...extra,
+    });
+    // Filter Pump is off, as the controller reports it during a scheduled run.
+    const homeOff = { onetouch: 'false', home_screen: [{ status: 'Online' }, { pool_pump: '0' }, { spa_pump: '0' }] };
+    const cloudWith = (replies: Record<string, unknown>) => {
+      const commands: string[] = [];
+      const fetchMock = vi.fn(async (input: unknown) => {
+        const url = new URL(String(input));
+        if (url.pathname.endsWith('/login')) return response(login);
+        if (url.pathname.endsWith('/devices.json')) return response(systems);
+        const command = url.searchParams.get('command')!;
+        commands.push(command);
+        const reply = { get_home: homeOff, get_devices: devices, ...table, ...replies }[command];
+        if (reply instanceof Error) throw reply;
+        return typeof reply === 'number' ? response({}, reply) : response(reply);
+      });
+      const cloud = provider(fetchMock, { enableCloudControl: true, exposeVariableSpeedPumps: true, maxRetries: 0 });
+      return { cloud, commands, replies, fetchMock };
+    };
+    const pump = async (cloud: CloudIAquaLinkProvider) =>
+      (await cloud.getSnapshot()).equipment.filter((item) => item.id.startsWith('vsp-'));
+
+    it('shows a pump running its schedule while Filter Pump is off', async () => {
+      const { cloud, fetchMock } = cloudWith({ get_vsp_speedauxinfo: speeds('true') });
+      const { equipment } = await cloud.getSnapshot();
+      expect(equipment.find((item) => item.id === 'filter-pump')?.on).toBe(false);
+      expect(equipment.filter((item) => item.id.startsWith('vsp-'))).toEqual([{
+        id: 'vsp-5', name: 'Pool ePump', kind: 'switch', available: true, on: true, pumpSpeed: 'Pool (2750)',
+        metadata: { readOnly: true, variableSpeedPump: true },
+      }]);
+      expect(JSON.stringify(equipment)).not.toContain('private-serial');
+      const read = fetchMock.mock.calls.map(([url]) => new URL(String(url)).searchParams)
+        .find((query) => query.get('command') === 'get_vsp_speedauxinfo');
+      expect(read?.get('slot_id')).toBe('5');
+    });
+
+    it('shows a stopped pump as off', async () => {
+      const [item] = await pump(cloudWith({ get_vsp_speedauxinfo: speeds('false') }).cloud);
+      expect(item).toMatchObject({ available: true, on: false });
+      expect(item).not.toHaveProperty('pumpSpeed');
+    });
+
+    it.each([
+      ['an error reply', speeds('false', { is_error: true })],
+      ['an offline controller', speeds('false', { device_status: 'Offline' })],
+      ['an unknown flag', speeds('maybe')],
+      ['no presets', speeds('false', { vsp_speedInfo: [] })],
+      ['a failed request', 500],
+    ])('reports unknown, not off, after %s', async (_name, reply) => {
+      const [item] = await pump(cloudWith({ get_vsp_speedauxinfo: reply }).cloud);
+      expect(item).toMatchObject({ id: 'vsp-5', available: false });
+      expect(item).not.toHaveProperty('on');
+    });
+
+    it('looks for pumps once and leaves them out of command checks', async () => {
+      const { cloud, commands } = cloudWith({ get_vsp_speedauxinfo: speeds('true'), set_aux_1: {} });
+      await cloud.getSnapshot();
+      await cloud.getSnapshot();
+      await cloud.setPower('air-blower', true);
+      expect(commands.filter((command) => command === 'get_vsp_appmodelserials')).toHaveLength(1);
+      expect(commands.filter((command) => command === 'get_vsp_speedauxinfo')).toHaveLength(2);
+      expect(commands.slice(-3)).toEqual(['get_home', 'get_devices', 'set_aux_1']);
+    });
+
+    it('works without pumps on a controller that refuses the pump commands', async () => {
+      const { cloud, commands } = cloudWith({ get_vsp_appmodelserials: 400 });
+      expect(await pump(cloud)).toEqual([]);
+      await cloud.getSnapshot();
+      expect(commands.filter((command) => command.startsWith('get_vsp'))).toEqual(['get_vsp_appmodelserials']);
+    });
+
+    it('retries a connection problem before giving up on pumps', async () => {
+      const recovering = cloudWith({ get_vsp_appmodelserials: new Error('offline'), get_vsp_speedauxinfo: speeds('true') });
+      await expect(recovering.cloud.getSnapshot()).rejects.toThrow('unreachable');
+      recovering.replies.get_vsp_appmodelserials = table.get_vsp_appmodelserials;
+      expect(await pump(recovering.cloud)).toHaveLength(1);
+      // 404 is how an expired session looks, so an unsupported command may too.
+      const unsupported = cloudWith({ get_vsp_appmodelserials: 404 });
+      await expect(unsupported.cloud.getSnapshot()).rejects.toThrow();
+      await expect(unsupported.cloud.getSnapshot()).rejects.toThrow();
+      expect(await pump(unsupported.cloud)).toEqual([]);
+    });
+
+    it('sends no pump request when disabled', async () => {
+      const fetchMock = vi.fn()
+        .mockResolvedValueOnce(response(login)).mockResolvedValueOnce(response(systems))
+        .mockResolvedValueOnce(response(home)).mockResolvedValueOnce(response(devices));
+      await provider(fetchMock).getSnapshot();
+      expect(fetchMock).toHaveBeenCalledTimes(4);
+    });
   });
 });

@@ -39,7 +39,10 @@ export class HapEquipmentAccessory {
         this.service.updateCharacteristic(C.CurrentTemperature, state.currentTemperatureC);
       }
     }
-    if (state.kind === 'switch') this.service.updateCharacteristic(C.On, state.on ?? false);
+    if (state.kind === 'switch') {
+      if (this.pumpUnknown()) this.service.updateCharacteristic(C.On, this.communicationFailure());
+      else this.service.updateCharacteristic(C.On, state.on ?? false);
+    }
     if (state.kind === 'light') {
       this.service.updateCharacteristic(C.On, state.on ?? false);
       if (state.brightness !== undefined) this.service.updateCharacteristic(C.Brightness, state.brightness);
@@ -108,7 +111,10 @@ export class HapEquipmentAccessory {
         this.service.setCharacteristic(C.Name, state.name);
       }
       if (state.metadata?.readOnly) {
-        this.configureReadOnlyCharacteristic(C.On, () => this.state.on ?? false);
+        this.configureReadOnlyCharacteristic(C.On, () => {
+          if (this.pumpUnknown()) throw this.communicationFailure();
+          return this.state.on ?? false;
+        });
         return;
       }
       this.service.getCharacteristic(C.On)
@@ -145,6 +151,16 @@ export class HapEquipmentAccessory {
       return;
     }
     this.configureThermostat(state);
+  }
+
+  // Reporting a pump that could not be read as off would be misleading.
+  private pumpUnknown(): boolean {
+    return this.state.metadata?.variableSpeedPump === true && !this.state.available;
+  }
+
+  private communicationFailure(): Error {
+    const { HapStatusError, HAPStatus } = this.platform.api.hap;
+    return new HapStatusError(HAPStatus.SERVICE_COMMUNICATION_FAILURE);
   }
 
   private configureReadOnlyCharacteristic(

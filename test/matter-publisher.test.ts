@@ -54,6 +54,30 @@ describe('associateMatterAccessory', () => {
     expect(update).toHaveBeenCalledWith(expect.any(String), 'levelControl', { currentLevel: 102 });
   });
 
+  it('marks an unread variable-speed pump unreachable instead of off', async () => {
+    const update = vi.fn().mockResolvedValue(undefined);
+    const api = {
+      isMatterEnabled: () => true, hap: { uuid: { generate: (value: string) => value } },
+      matter: {
+        deviceTypes: { OnOffOutlet: {} }, registerPlatformAccessories: vi.fn().mockResolvedValue(undefined),
+        updateAccessoryState: update, status: { InvalidInState: Error },
+      },
+    } as unknown as API;
+    const pump: EquipmentState = {
+      id: 'vsp-5', name: 'Pool ePump', kind: 'switch', available: true, on: true,
+      metadata: { readOnly: true, variableSpeedPump: true },
+    };
+    const publisher = new MatterPublisher(api, { info: vi.fn(), warn: vi.fn(), debug: vi.fn() } as unknown as Logger, {
+      setPower: vi.fn(), setBrightness: vi.fn(), setTargetTemperature: vi.fn(),
+      setCoolingTargetTemperature: vi.fn(), setThermostatMode: vi.fn(),
+    });
+    publisher.publish([pump]);
+    await publisher.update([{ ...pump, available: false, on: undefined }]);
+    expect(update.mock.calls).toEqual([['iaqualink:matter:v7:vsp-5', 'bridgedDeviceBasicInformation', { reachable: false }]]);
+    await publisher.update([pump]);
+    expect(update).toHaveBeenLastCalledWith('iaqualink:matter:v7:vsp-5', 'onOff', { onOff: true });
+  });
+
   it('routes writable ICL level commands to setBrightness', async () => {
     const register = vi.fn().mockResolvedValue(undefined);
     const api = {
